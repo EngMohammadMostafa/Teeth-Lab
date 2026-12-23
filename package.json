@@ -1,0 +1,18 @@
+{
+  "name": "teethlab",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Teeth Lab / تيث لاب — dental prosthesis ordering and tracking platform",
+  "scripts": {
+    "setup": "npm install && npm install --prefix backend && npm install --prefix frontend",
+    "demo": "npm run seed:demo --prefix backend",
+    "dev": "concurrently -k -n api,web -c blue,green \"npm run dev --prefix backend\" \"npm run dev --prefix frontend\"",
+    "typecheck": "npm run typecheck --prefix backend && npm run typecheck --prefix frontend",
+    "test": "npm test --prefix backend",
+    "build": "npm run build --prefix backend && npm run build --prefix frontend",
+    "start": "npm start --prefix backend"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}

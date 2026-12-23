@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "teethlab-api", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev", "--prefix", "backend"], "port": 4000 },
+    { "name": "teethlab-web", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev", "--prefix", "frontend"], "port": 5173 }
+  ]
+}

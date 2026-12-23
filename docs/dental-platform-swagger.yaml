@@ -1,0 +1,4550 @@
+openapi: "3.0.3"
+info:
+  title: "Dental Prosthetics Platform API"
+  version: "1.0.0"
+  description: "Comprehensive REST API specification for the Dental Prosthetics Platform connecting Platform Administrators (ADMIN), Dentists (DENTIST), Laboratory Managers (LAB_MANAGER), and Laboratory Technicians (TECHNICIAN). Supports unified SPA role-based routing via JWT (Access + Refresh tokens), professional account verification and resubmission, soft deactivation without hard deletes, clinic-code patient privacy (no patient PII), multi-item FDI tooth orders, STL 3D scan preview/download, direct & marketplace bidding, technician task execution and immutable progress tracking, delivery/inspection rework cycles, acceptance-gated Stripe payments, archives, and notifications."
+servers:
+  - url: "http://localhost:4000/api/v1"
+    description: "Local Development Server"
+  - url: "https://api.dental-platform.com/api/v1"
+    description: "Production Server"
+tags:
+  - name: Auth
+    description: "Registration, unified login, token refresh, logout, password change, and verification resubmission"
+  - name: "Admin - Dashboard & Logs"
+    description: "Platform-wide KPIs, time-filtered statistics, and administrative audit logs"
+  - name: "Admin - Verifications"
+    description: "Review, approve, or reject Dentist and Laboratory Manager verification requests"
+  - name: "Admin - Users"
+    description: "User listing, inspection, activation, deactivation, and reactivation (no hard delete)"
+  - name: "Prosthesis Types"
+    description: "Unified prosthesis catalog (read by all/public, managed by Admin)"
+  - name: "Profiles & Settings"
+    description: "Role-specific dashboards, profiles, and clinic/laboratory settings"
+  - name: "Laboratory Directory"
+    description: "Search and inspect verified, active dental laboratories and their ratings"
+  - name: "Orders & Cases"
+    description: "Patient cases, multi-item FDI prosthesis orders, attachments, notes, and direct order dispatch"
+  - name: "Marketplace & Offers"
+    description: "Publishing open orders to the marketplace, submitting price offers (direct & open), and selecting offers"
+  - name: "Lab Technicians"
+    description: "Laboratory Manager creation, workload inspection, and lifecycle management of lab technicians"
+  - name: "Tasks & Production"
+    description: "Task creation, assignment/reassignment, technician execution, production stage progress, and CAD/CAM design files"
+  - name: "Deliveries & Inspections"
+    description: "Physical delivery tracking, dentist inspection, acceptance, and rework cycles"
+  - name: "Invoices & Payments"
+    description: "Electronic invoicing and acceptance-gated Stripe payments + webhooks"
+  - name: Ratings
+    description: "Post-completion laboratory ratings by dentists"
+  - name: Archives
+    description: "Digital clinic archive (Dentist) and technical work archive (Technician)"
+  - name: Notifications
+    description: "In-app notifications with unread counts and deep-link metadata"
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "JWT Access Token obtained from /auth/login or /auth/refresh."
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    LimitParam:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    SearchParam:
+      name: search
+      in: query
+      schema:
+        type: string
+      description: "Free-text search keyword"
+  responses:
+    BadRequest:
+      description: "Validation error or malformed request payload"
+      content:
+        "application/json":
+          schema:
+            "$ref": "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            error:
+              code: VALIDATION_ERROR
+              message: "Invalid input fields"
+              details:
+                - field: email
+                  message: "Must be a valid email address"
+    Unauthorized:
+      description: "Missing, invalid, or expired authentication token / invalid credentials"
+      content:
+        "application/json":
+          schema:
+            "$ref": "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            error:
+              code: UNAUTHORIZED
+              message: "Invalid credentials or expired session"
+    Forbidden:
+      description: "Insufficient role permissions, inactive account, or unverified account"
+      content:
+        "application/json":
+          schema:
+            "$ref": "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            error:
+              code: FORBIDDEN
+              message: "You do not have permission to perform this action"
+    NotFound:
+      description: "Requested resource was not found"
+      content:
+        "application/json":
+          schema:
+            "$ref": "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: "Duplicate unique field (email/phone/name) or invalid state transition"
+      content:
+        "application/json":
+          schema:
+            "$ref": "#/components/schemas/ErrorResponse"
+  schemas:
+    UserRole:
+      type: string
+      enum:
+        - ADMIN
+        - DENTIST
+        - LAB_MANAGER
+        - TECHNICIAN
+    AccountStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - INACTIVE
+    VerificationStatus:
+      type: string
+      enum:
+        - NOT_REQUIRED
+        - PENDING
+        - APPROVED
+        - REJECTED
+    DayOfWeek:
+      type: string
+      enum:
+        - SATURDAY
+        - SUNDAY
+        - MONDAY
+        - TUESDAY
+        - WEDNESDAY
+        - THURSDAY
+        - FRIDAY
+    OrderType:
+      type: string
+      enum:
+        - DRAFT
+        - DIRECT
+        - OPEN
+    OrderStatus:
+      type: string
+      enum:
+        - DRAFT
+        - PENDING_LAB_OFFER
+        - OPEN_IN_MARKETPLACE
+        - OFFER_SENT
+        - REJECTED_BY_LAB
+        - OFFER_REJECTED_CLOSED
+        - AGREED
+        - IN_PROGRESS
+        - QUALITY_CHECK
+        - READY_FOR_DELIVERY
+        - DELIVERED_AWAITING_INSPECTION
+        - REWORK_REQUIRED
+        - ACCEPTED_AWAITING_PAYMENT
+        - COMPLETED
+        - CANCELLED
+    OfferStatus:
+      type: string
+      enum:
+        - PENDING
+        - ACCEPTED
+        - REJECTED
+        - NOT_SELECTED
+        - WITHDRAWN
+    MarketplacePostStatus:
+      type: string
+      enum:
+        - OPEN
+        - CLOSED
+        - AWARDED
+    TaskStatus:
+      type: string
+      enum:
+        - PENDING
+        - IN_PROGRESS
+        - COMPLETED
+    ProductionStage:
+      type: string
+      enum:
+        - PENDING_START
+        - DIGITAL_DESIGN
+        - MANUFACTURING
+        - FINISHING
+        - INTERNAL_QC_READY
+    TaskPriority:
+      type: string
+      enum:
+        - LOW
+        - NORMAL
+        - HIGH
+        - URGENT
+    AttachmentPurpose:
+      type: string
+      enum:
+        - INITIAL_SPEC
+        - REWORK_EVIDENCE
+        - ADDITIONAL_REFERENCE
+    NoteType:
+      type: string
+      enum:
+        - GENERAL
+        - TECHNICAL_INSTRUCTION
+        - REWORK_FEEDBACK
+        - LAB_CLARIFICATION
+    DeliveryStatus:
+      type: string
+      enum:
+        - DELIVERED
+        - CONFIRMED_RECEIVED
+        - RETURNED_FOR_REWORK
+    InspectionStatus:
+      type: string
+      enum:
+        - ACCEPTED
+        - REJECTED_REWORK
+    InvoiceStatus:
+      type: string
+      enum:
+        - ISSUED
+        - PAYABLE
+        - PAID
+        - PAYMENT_FAILED
+    PaymentStatus:
+      type: string
+      enum:
+        - PENDING
+        - SUCCEEDED
+        - FAILED
+        - CANCELLED
+    NotificationType:
+      type: string
+      enum:
+        - VERIFICATION_APPROVED
+        - VERIFICATION_REJECTED
+        - ACCOUNT_ACTIVATED
+        - ACCOUNT_DEACTIVATED
+        - ACCOUNT_REACTIVATED
+        - DIRECT_ORDER_RECEIVED
+        - ORDER_REJECTED_BY_LAB
+        - PRICE_OFFER_RECEIVED
+        - PRICE_OFFER_ACCEPTED
+        - PRICE_OFFER_REJECTED
+        - MARKETPLACE_OFFER_SELECTED
+        - TASK_ASSIGNED
+        - TASK_STAGE_UPDATED
+        - TASK_COMPLETED
+        - ORDER_READY_FOR_DELIVERY
+        - ORDER_DELIVERED
+        - ORDER_ACCEPTED_BY_DENTIST
+        - ORDER_REWORK_REQUESTED
+        - INVOICE_ISSUED
+        - PAYMENT_SUCCEEDED
+        - PAYMENT_FAILED
+    NotificationRefType:
+      type: string
+      enum:
+        - ORDER
+        - MARKETPLACE_POST
+        - INVOICE
+        - VERIFICATION
+        - TASK
+        - ACCOUNT
+    ErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field:
+                    type: string
+                  message:
+                    type: string
+          required:
+            - code
+            - message
+      required:
+        - success
+        - error
+    PaginationMeta:
+      type: object
+      properties:
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 20
+        total:
+          type: integer
+          example: 124
+        totalPages:
+          type: integer
+          example: 7
+      required:
+        - page
+        - limit
+        - total
+        - totalPages
+    WorkingHour:
+      type: object
+      properties:
+        workingHourId:
+          type: integer
+          readOnly: true
+        dayOfWeek:
+          "$ref": "#/components/schemas/DayOfWeek"
+        startTime:
+          type: string
+          example: "09:00"
+        endTime:
+          type: string
+          example: "17:00"
+      required:
+        - dayOfWeek
+        - startTime
+        - endTime
+    UserSummary:
+      type: object
+      properties:
+        userId:
+          type: integer
+        fullName:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+          nullable: true
+        role:
+          "$ref": "#/components/schemas/UserRole"
+        accountStatus:
+          "$ref": "#/components/schemas/AccountStatus"
+        verificationStatus:
+          "$ref": "#/components/schemas/VerificationStatus"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - userId
+        - fullName
+        - email
+        - role
+        - accountStatus
+        - verificationStatus
+    DentistProfile:
+      type: object
+      properties:
+        dentistId:
+          type: integer
+        userId:
+          type: integer
+        fullName:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        specialization:
+          type: string
+          example: Prosthodontics
+        clinicName:
+          type: string
+          example: "Al-Noor Dental Center"
+        clinicLocation:
+          type: string
+          example: "Damascus - Malki"
+        workingHours:
+          type: array
+          items:
+            "$ref": "#/components/schemas/WorkingHour"
+    LaboratoryProfile:
+      type: object
+      properties:
+        laboratoryId:
+          type: integer
+        managerUserId:
+          type: integer
+        laboratoryName:
+          type: string
+          example: "Precision Dental Lab"
+        address:
+          type: string
+        contactInfo:
+          type: string
+        accountStatus:
+          "$ref": "#/components/schemas/AccountStatus"
+        workingHours:
+          type: array
+          items:
+            "$ref": "#/components/schemas/WorkingHour"
+        prosthesisTypes:
+          type: array
+          items:
+            "$ref": "#/components/schemas/ProsthesisType"
+        ratingSummary:
+          "$ref": "#/components/schemas/LabRatingSummary"
+    TechnicianProfile:
+      type: object
+      properties:
+        technicianId:
+          type: integer
+        userId:
+          type: integer
+        laboratoryId:
+          type: integer
+        laboratoryName:
+          type: string
+        fullName:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        specialization:
+          type: string
+          example: "CAD/CAM Zirconia Design"
+        permissions:
+          type: array
+          items:
+            type: string
+          example:
+            - VIEW_ASSIGNED_TASKS
+            - UPLOAD_DESIGN_FILES
+            - UPDATE_STAGE
+        accountStatus:
+          "$ref": "#/components/schemas/AccountStatus"
+    AuthSessionResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresIn:
+          type: integer
+          example: 3600
+        requiresVerificationResubmission:
+          type: boolean
+          default: false
+        user:
+          "$ref": "#/components/schemas/UserSummary"
+        dentist:
+          "$ref": "#/components/schemas/DentistProfile"
+          nullable: true
+        laboratory:
+          "$ref": "#/components/schemas/LaboratoryProfile"
+          nullable: true
+        technician:
+          "$ref": "#/components/schemas/TechnicianProfile"
+          nullable: true
+        unreadNotificationsCount:
+          type: integer
+          example: 3
+    VerificationDocument:
+      type: object
+      properties:
+        documentId:
+          type: integer
+        verificationRequestId:
+          type: integer
+        documentType:
+          type: string
+          example: CLINIC_LICENSE
+          description: "e.g., UNIVERSITY_DEGREE, CLINIC_LICENSE, CLINIC_CARD, LAB_LICENSE, COMMERCIAL_REGISTRY"
+        fileName:
+          type: string
+        fileUrl:
+          type: string
+        uploadedAt:
+          type: string
+          format: date-time
+    VerificationRequest:
+      type: object
+      properties:
+        verificationRequestId:
+          type: integer
+        applicantId:
+          type: integer
+        applicantName:
+          type: string
+        applicantEmail:
+          type: string
+        applicantRole:
+          type: string
+          enum:
+            - DENTIST
+            - LAB_MANAGER
+        reviewerId:
+          type: integer
+          nullable: true
+        verificationStatus:
+          "$ref": "#/components/schemas/VerificationStatus"
+        rejectionReason:
+          type: string
+          nullable: true
+        submittedAt:
+          type: string
+          format: date-time
+        reviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+        professionalDetails:
+          type: object
+          description: "Dentist clinic info or Laboratory details associated with the request"
+        documents:
+          type: array
+          items:
+            "$ref": "#/components/schemas/VerificationDocument"
+    ProsthesisType:
+      type: object
+      properties:
+        prosthesisTypeId:
+          type: integer
+        name:
+          type: string
+          example: "Zirconia Crown"
+        description:
+          type: string
+          example: "Full-contour monolithic or layered zirconia crown"
+        isActive:
+          type: boolean
+          example: true
+      required:
+        - prosthesisTypeId
+        - name
+        - isActive
+    ProsthesisItemInput:
+      type: object
+      properties:
+        prosthesisTypeId:
+          type: integer
+          example: 1
+        fdiToothNumbers:
+          type: array
+          minItems: 1
+          items:
+            type: integer
+            example: 11
+          description: "FDI World Dental Federation two-digit tooth numbers (11-18, 21-28, 31-38, 41-48)"
+        material:
+          type: string
+          example: "Monolithic Zirconia"
+        color:
+          type: string
+          example: "A2 (VITA Classical)"
+        measurements:
+          type: string
+          example: "Margin clearance 1.2mm"
+        technicalSpecifications:
+          type: string
+          example: "Light occlusal contact, glazed finish"
+      required:
+        - prosthesisTypeId
+        - fdiToothNumbers
+        - material
+        - color
+    ProsthesisItem:
+      allOf:
+        - type: object
+          properties:
+            itemId:
+              type: integer
+            prosthesisTypeName:
+              type: string
+        - "$ref": "#/components/schemas/ProsthesisItemInput"
+    OrderAttachment:
+      type: object
+      properties:
+        attachmentId:
+          type: integer
+        orderId:
+          type: integer
+        itemId:
+          type: integer
+          nullable: true
+        purpose:
+          "$ref": "#/components/schemas/AttachmentPurpose"
+        fileName:
+          type: string
+          example: upper_arch_scan.stl
+        fileType:
+          type: string
+          example: model/stl
+        fileSize:
+          type: integer
+          description: "Size in bytes"
+        previewUrl:
+          type: string
+        downloadUrl:
+          type: string
+        uploadedAt:
+          type: string
+          format: date-time
+    OrderNote:
+      type: object
+      properties:
+        noteId:
+          type: integer
+        orderId:
+          type: integer
+        authorUserId:
+          type: integer
+        authorName:
+          type: string
+        authorRole:
+          "$ref": "#/components/schemas/UserRole"
+        noteType:
+          "$ref": "#/components/schemas/NoteType"
+        content:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    TimelineEntry:
+      type: object
+      properties:
+        stepKey:
+          type: string
+          example: DIGITAL_DESIGN
+        label:
+          type: string
+          example: "Digital Design Started"
+        state:
+          type: string
+          enum:
+            - COMPLETED
+            - CURRENT
+            - PENDING
+        timestamp:
+          type: string
+          format: date-time
+          nullable: true
+        actorName:
+          type: string
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+    ProsthesisOrderSummary:
+      type: object
+      properties:
+        orderId:
+          type: integer
+        caseId:
+          type: integer
+        patientCode:
+          type: string
+          example: PT-2026-041
+        dentistId:
+          type: integer
+        dentistName:
+          type: string
+        clinicName:
+          type: string
+        laboratoryId:
+          type: integer
+          nullable: true
+        laboratoryName:
+          type: string
+          nullable: true
+        orderType:
+          "$ref": "#/components/schemas/OrderType"
+        orderStatus:
+          "$ref": "#/components/schemas/OrderStatus"
+        requestedDeliveryDate:
+          type: string
+          format: date-time
+        agreedPrice:
+          type: number
+          format: double
+          nullable: true
+        agreedDeliveryDate:
+          type: string
+          format: date-time
+          nullable: true
+        prosthesisSummary:
+          type: string
+          example: "Zirconia Crown (11, 12)"
+        createdAt:
+          type: string
+          format: date-time
+    ProsthesisOrderDetail:
+      allOf:
+        - "$ref": "#/components/schemas/ProsthesisOrderSummary"
+        - type: object
+          properties:
+            generalInstructions:
+              type: string
+              nullable: true
+            rejectionReason:
+              type: string
+              nullable: true
+            items:
+              type: array
+              items:
+                "$ref": "#/components/schemas/ProsthesisItem"
+            attachments:
+              type: array
+              items:
+                "$ref": "#/components/schemas/OrderAttachment"
+            notes:
+              type: array
+              items:
+                "$ref": "#/components/schemas/OrderNote"
+            offers:
+              type: array
+              items:
+                "$ref": "#/components/schemas/PriceOffer"
+            timeline:
+              type: array
+              items:
+                "$ref": "#/components/schemas/TimelineEntry"
+            deliveries:
+              type: array
+              items:
+                "$ref": "#/components/schemas/Delivery"
+            inspections:
+              type: array
+              items:
+                "$ref": "#/components/schemas/ProductInspection"
+            invoice:
+              "$ref": "#/components/schemas/Invoice"
+              nullable: true
+            rating:
+              "$ref": "#/components/schemas/LabRating"
+              nullable: true
+    PriceOffer:
+      type: object
+      properties:
+        offerId:
+          type: integer
+        orderId:
+          type: integer
+        postId:
+          type: integer
+          nullable: true
+        laboratoryId:
+          type: integer
+        laboratoryName:
+          type: string
+        laboratoryRating:
+          "$ref": "#/components/schemas/LabRatingSummary"
+          nullable: true
+        proposedPrice:
+          type: number
+          format: double
+          example: 185.0
+        currency:
+          type: string
+          example: USD
+        estimatedDeliveryDate:
+          type: string
+          format: date-time
+        notes:
+          type: string
+          nullable: true
+        offerStatus:
+          "$ref": "#/components/schemas/OfferStatus"
+        submittedAt:
+          type: string
+          format: date-time
+    MarketplacePost:
+      type: object
+      properties:
+        postId:
+          type: integer
+        orderId:
+          type: integer
+        postStatus:
+          "$ref": "#/components/schemas/MarketplacePostStatus"
+        publicationDate:
+          type: string
+          format: date-time
+        closingDate:
+          type: string
+          format: date-time
+          nullable: true
+        requestedDeliveryDate:
+          type: string
+          format: date-time
+        clinicLocation:
+          type: string
+        items:
+          type: array
+          items:
+            "$ref": "#/components/schemas/ProsthesisItem"
+        attachments:
+          type: array
+          items:
+            "$ref": "#/components/schemas/OrderAttachment"
+        offersCount:
+          type: integer
+        offers:
+          type: array
+          description: "For Dentist: all offers on their own post. For Lab Manager: only their own lab's offer if submitted."
+          items:
+            "$ref": "#/components/schemas/PriceOffer"
+    TaskProgress:
+      type: object
+      properties:
+        progressId:
+          type: integer
+        taskId:
+          type: integer
+        technicianId:
+          type: integer
+        technicianName:
+          type: string
+        previousStage:
+          "$ref": "#/components/schemas/ProductionStage"
+        newStage:
+          "$ref": "#/components/schemas/ProductionStage"
+        notes:
+          type: string
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+    TaskFile:
+      type: object
+      properties:
+        taskFileId:
+          type: integer
+        taskId:
+          type: integer
+        orderId:
+          type: integer
+        technicianId:
+          type: integer
+        technicianName:
+          type: string
+        fileName:
+          type: string
+          example: crown_11_design_final.stl
+        fileType:
+          type: string
+        fileSize:
+          type: integer
+        downloadUrl:
+          type: string
+        uploadedAt:
+          type: string
+          format: date-time
+    TaskAssignment:
+      type: object
+      properties:
+        assignmentId:
+          type: integer
+        taskId:
+          type: integer
+        technicianId:
+          type: integer
+        technicianName:
+          type: string
+        assignedByUserId:
+          type: integer
+        isCurrent:
+          type: boolean
+        assignedAt:
+          type: string
+          format: date-time
+    Task:
+      type: object
+      properties:
+        taskId:
+          type: integer
+        orderId:
+          type: integer
+        caseId:
+          type: integer
+        title:
+          type: string
+          example: "Digital CAD Design - Upper Anterior"
+        description:
+          type: string
+          nullable: true
+        prosthesisSummary:
+          type: string
+        priority:
+          "$ref": "#/components/schemas/TaskPriority"
+        dueDate:
+          type: string
+          format: date-time
+        taskStatus:
+          "$ref": "#/components/schemas/TaskStatus"
+        currentProductionStage:
+          "$ref": "#/components/schemas/ProductionStage"
+        currentTechnicianId:
+          type: integer
+          nullable: true
+        currentTechnicianName:
+          type: string
+          nullable: true
+        assignedAt:
+          type: string
+          format: date-time
+          nullable: true
+        startedAt:
+          type: string
+          format: date-time
+          nullable: true
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        progressHistory:
+          type: array
+          items:
+            "$ref": "#/components/schemas/TaskProgress"
+        designFiles:
+          type: array
+          items:
+            "$ref": "#/components/schemas/TaskFile"
+        assignmentHistory:
+          type: array
+          items:
+            "$ref": "#/components/schemas/TaskAssignment"
+    Delivery:
+      type: object
+      properties:
+        deliveryId:
+          type: integer
+        orderId:
+          type: integer
+        laboratoryId:
+          type: integer
+        cycleNumber:
+          type: integer
+          example: 1
+        deliveryDate:
+          type: string
+          format: date-time
+        deliveryStatus:
+          "$ref": "#/components/schemas/DeliveryStatus"
+        deliveryNotes:
+          type: string
+          nullable: true
+    ProductInspection:
+      type: object
+      properties:
+        inspectionId:
+          type: integer
+        orderId:
+          type: integer
+        deliveryId:
+          type: integer
+        dentistId:
+          type: integer
+        inspectionDate:
+          type: string
+          format: date-time
+        inspectionStatus:
+          "$ref": "#/components/schemas/InspectionStatus"
+        inspectionNotes:
+          type: string
+          nullable: true
+        evidenceAttachments:
+          type: array
+          items:
+            "$ref": "#/components/schemas/OrderAttachment"
+    Invoice:
+      type: object
+      properties:
+        invoiceId:
+          type: integer
+        invoiceNumber:
+          type: string
+          example: INV-2026-000142
+        orderId:
+          type: integer
+        laboratoryId:
+          type: integer
+        laboratoryName:
+          type: string
+        dentistId:
+          type: integer
+        totalAmount:
+          type: number
+          format: double
+        currency:
+          type: string
+          example: USD
+        invoiceStatus:
+          "$ref": "#/components/schemas/InvoiceStatus"
+        isPayable:
+          type: boolean
+          description: "True only after Dentist confirms product acceptance in inspection"
+        issueDate:
+          type: string
+          format: date-time
+        paidAt:
+          type: string
+          format: date-time
+          nullable: true
+        payments:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Payment"
+    Payment:
+      type: object
+      properties:
+        paymentId:
+          type: integer
+        invoiceId:
+          type: integer
+        amount:
+          type: number
+          format: double
+        currency:
+          type: string
+          example: USD
+        paymentStatus:
+          "$ref": "#/components/schemas/PaymentStatus"
+        paymentMethod:
+          type: string
+          example: STRIPE_CARD
+        transactionReference:
+          type: string
+          nullable: true
+        paymentDate:
+          type: string
+          format: date-time
+          nullable: true
+    LabRatingSummary:
+      type: object
+      properties:
+        overallAverage:
+          type: number
+          format: double
+          example: 4.8
+        qualityAverage:
+          type: number
+          format: double
+          example: 4.9
+        deliveryAverage:
+          type: number
+          format: double
+          example: 4.7
+        communicationAverage:
+          type: number
+          format: double
+          example: 4.8
+        totalRatings:
+          type: integer
+          example: 34
+    LabRating:
+      type: object
+      properties:
+        ratingId:
+          type: integer
+        orderId:
+          type: integer
+        laboratoryId:
+          type: integer
+        dentistId:
+          type: integer
+        dentistName:
+          type: string
+        qualityRating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        deliveryRating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        communicationRating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          nullable: true
+        ratingDate:
+          type: string
+          format: date-time
+    Notification:
+      type: object
+      properties:
+        notificationId:
+          type: integer
+        type:
+          "$ref": "#/components/schemas/NotificationType"
+        title:
+          type: string
+        message:
+          type: string
+        isRead:
+          type: boolean
+        referenceType:
+          "$ref": "#/components/schemas/NotificationRefType"
+        referenceId:
+          type: integer
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    AdminActivityLog:
+      type: object
+      properties:
+        logId:
+          type: integer
+        adminUserId:
+          type: integer
+        adminName:
+          type: string
+        action:
+          type: string
+          enum:
+            - VERIFY_APPROVE
+            - VERIFY_REJECT
+            - USER_ACTIVATE
+            - USER_DEACTIVATE
+            - USER_REACTIVATE
+            - PROSTHESIS_TYPE_CREATE
+            - PROSTHESIS_TYPE_UPDATE
+            - PROSTHESIS_TYPE_DEACTIVATE
+            - PROSTHESIS_TYPE_ACTIVATE
+        targetEntityType:
+          type: string
+          example: USER
+        targetEntityId:
+          type: integer
+        reason:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+security:
+  - BearerAuth: []
+paths:
+  "/auth/register/dentist":
+    post:
+      tags:
+        - Auth
+      summary: "Register a new Dentist account (creates INACTIVE account + PENDING verification)"
+      security: []
+      requestBody:
+        required: true
+        content:
+          "multipart/form-data":
+            schema:
+              type: object
+              required:
+                - fullName
+                - email
+                - phone
+                - password
+                - specialization
+                - clinicName
+                - clinicLocation
+                - workingHours
+                - documentTypes
+                - documents
+              properties:
+                fullName:
+                  type: string
+                  example: "Dr. Ahmad Al-Khatib"
+                email:
+                  type: string
+                  format: email
+                phone:
+                  type: string
+                  example: "+963933123456"
+                password:
+                  type: string
+                  format: password
+                  minLength: 8
+                specialization:
+                  type: string
+                  example: Prosthodontics
+                clinicName:
+                  type: string
+                  example: "Al-Noor Dental Clinic"
+                clinicLocation:
+                  type: string
+                  example: "Damascus - Abu Rummaneh"
+                workingHours:
+                  type: string
+                  description: "JSON stringified array of WorkingHour objects"
+                  example: "[{\"dayOfWeek\":\"SUNDAY\",\"startTime\":\"09:00\",\"endTime\":\"17:00\"}]"
+                documentTypes:
+                  type: array
+                  items:
+                    type: string
+                  description: "Parallel array matching documents[] (UNIVERSITY_DEGREE, CLINIC_LICENSE, CLINIC_CARD)"
+                documents:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+                  description: "Mandatory professional verification documents (PDF/JPG/PNG)"
+      responses:
+        "201":
+          description: "Dentist registered and pending platform admin verification"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      userId:
+                        type: integer
+                      verificationRequestId:
+                        type: integer
+                      accountStatus:
+                        type: string
+                        example: INACTIVE
+                      verificationStatus:
+                        type: string
+                        example: PENDING
+                      message:
+                        type: string
+                        example: "Registration submitted. Target review time is 24 hours."
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/auth/register/lab-manager":
+    post:
+      tags:
+        - Auth
+      summary: "Register a new Laboratory Manager & Laboratory (INACTIVE + PENDING verification)"
+      security: []
+      requestBody:
+        required: true
+        content:
+          "multipart/form-data":
+            schema:
+              type: object
+              required:
+                - fullName
+                - email
+                - phone
+                - password
+                - laboratoryName
+                - address
+                - contactInfo
+                - prosthesisTypeIds
+                - workingHours
+                - documentTypes
+                - documents
+              properties:
+                fullName:
+                  type: string
+                  example: "Sami Mansour"
+                email:
+                  type: string
+                  format: email
+                phone:
+                  type: string
+                  example: "+963944556677"
+                password:
+                  type: string
+                  format: password
+                  minLength: 8
+                laboratoryName:
+                  type: string
+                  example: "Digital Smile Dental Lab"
+                address:
+                  type: string
+                  example: "Damascus - Mazzeh"
+                contactInfo:
+                  type: string
+                  example: "+963116123456"
+                prosthesisTypeIds:
+                  type: string
+                  description: "JSON stringified array of active prosthesisTypeId integers"
+                  example: "[1, 2, 4]"
+                workingHours:
+                  type: string
+                  description: "JSON stringified array of WorkingHour objects"
+                documentTypes:
+                  type: array
+                  items:
+                    type: string
+                  description: "Parallel array matching documents[] (LAB_LICENSE, COMMERCIAL_REGISTRY)"
+                documents:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+      responses:
+        "201":
+          description: "Lab manager registered and pending verification"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      userId:
+                        type: integer
+                      laboratoryId:
+                        type: integer
+                      verificationRequestId:
+                        type: integer
+                      accountStatus:
+                        type: string
+                        example: INACTIVE
+                      verificationStatus:
+                        type: string
+                        example: PENDING
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/auth/login":
+    post:
+      tags:
+        - Auth
+      summary: "Unified login for all 4 roles (ADMIN, DENTIST, LAB_MANAGER, TECHNICIAN)"
+      description: "Accepts email (or phone number for Lab Manager) and password. Returns JWT tokens and role-specific context so the React frontend dynamically routes to the right dashboard. If the account is REJECTED during verification, returns requiresVerificationResubmission=true with a restricted token allowing access ONLY to /auth/verification/me and /auth/verification/resubmit."
+      security: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - identifier
+                - password
+              properties:
+                identifier:
+                  type: string
+                  description: "Email address (all roles) or phone number (Lab Manager)"
+                  example: "dr.ahmad@clinic.com"
+                password:
+                  type: string
+                  format: password
+      responses:
+        "200":
+          description: "Authenticated successfully"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/AuthSessionResponse"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          description: "Account is INACTIVE or PENDING verification"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                error:
+                  code: ACCOUNT_PENDING_VERIFICATION
+                  message: "Your professional account is currently pending administrator approval."
+  "/auth/refresh":
+    post:
+      tags:
+        - Auth
+      summary: "Refresh expired access token"
+      security: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - refreshToken
+              properties:
+                refreshToken:
+                  type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      accessToken:
+                        type: string
+                      refreshToken:
+                        type: string
+                      expiresIn:
+                        type: integer
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+  "/auth/logout":
+    post:
+      tags:
+        - Auth
+      summary: "Terminate current session and revoke refresh token"
+      requestBody:
+        required: false
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                refreshToken:
+                  type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                        example: "Logged out successfully"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+  "/auth/me":
+    get:
+      tags:
+        - Auth
+      summary: "Get currently authenticated user profile and role-specific context"
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      user:
+                        "$ref": "#/components/schemas/UserSummary"
+                      dentist:
+                        "$ref": "#/components/schemas/DentistProfile"
+                        nullable: true
+                      laboratory:
+                        "$ref": "#/components/schemas/LaboratoryProfile"
+                        nullable: true
+                      technician:
+                        "$ref": "#/components/schemas/TechnicianProfile"
+                        nullable: true
+                      unreadNotificationsCount:
+                        type: integer
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+  "/auth/change-password":
+    patch:
+      tags:
+        - Auth
+      summary: "Change password for any authenticated user (ADMIN, DENTIST, LAB_MANAGER, TECHNICIAN)"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - currentPassword
+                - newPassword
+              properties:
+                currentPassword:
+                  type: string
+                  format: password
+                newPassword:
+                  type: string
+                  format: password
+                  minLength: 8
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+  "/auth/verification/me":
+    get:
+      tags:
+        - Auth
+      summary: "View own verification request status and rejection reason (for REJECTED Dentist/Lab Manager)"
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/VerificationRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+  "/auth/verification/resubmit":
+    post:
+      tags:
+        - Auth
+      summary: "Edit data/replace documents and resubmit a REJECTED verification request (resets status to PENDING)"
+      requestBody:
+        required: true
+        content:
+          "multipart/form-data":
+            schema:
+              type: object
+              properties:
+                updatedProfileData:
+                  type: string
+                  description: "JSON string of updated clinic or laboratory fields"
+                replaceDocumentIds:
+                  type: string
+                  description: "JSON array of old documentIds to replace"
+                documentTypes:
+                  type: array
+                  items:
+                    type: string
+                documents:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+      responses:
+        "200":
+          description: "Verification resubmitted (PENDING)"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/VerificationRequest"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/admin/dashboard/stats":
+    get:
+      tags:
+        - "Admin - Dashboard & Logs"
+      summary: "[ADMIN] Platform KPIs for users and prosthesis orders with optional period filtering"
+      parameters:
+        - name: period
+          in: query
+          schema:
+            type: string
+            enum:
+              - ALL
+              - TODAY
+              - WEEK
+              - MONTH
+              - CUSTOM
+            default: ALL
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      users:
+                        type: object
+                        properties:
+                          totalDentists:
+                            type: integer
+                          totalLaboratories:
+                            type: integer
+                          totalTechnicians:
+                            type: integer
+                          verifiedProfessionalAccounts:
+                            type: integer
+                          pendingVerificationRequests:
+                            type: integer
+                          inactiveAccounts:
+                            type: integer
+                      orders:
+                        type: object
+                        properties:
+                          totalOrders:
+                            type: integer
+                          inProgressOrders:
+                            type: integer
+                          completedOrders:
+                            type: integer
+                          cancelledOrders:
+                            type: integer
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+  "/admin/activity-logs":
+    get:
+      tags:
+        - "Admin - Dashboard & Logs"
+      summary: "[ADMIN] Retrieve audit trail of administrative actions"
+      parameters:
+        - "$ref": "#/components/parameters/PageParam"
+        - "$ref": "#/components/parameters/LimitParam"
+        - name: action
+          in: query
+          schema:
+            type: string
+        - name: targetUserId
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: "Paginated list"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/AdminActivityLog"
+                  meta:
+                    "$ref": "#/components/schemas/PaginationMeta"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+  "/admin/verifications":
+    get:
+      tags:
+        - "Admin - Verifications"
+      summary: "[ADMIN] List professional verification requests (Dentists & Lab Managers)"
+      parameters:
+        - "$ref": "#/components/parameters/PageParam"
+        - "$ref": "#/components/parameters/LimitParam"
+        - "$ref": "#/components/parameters/SearchParam"
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - PENDING
+              - APPROVED
+              - REJECTED
+        - name: role
+          in: query
+          schema:
+            type: string
+            enum:
+              - DENTIST
+              - LAB_MANAGER
+      responses:
+        "200":
+          description: "Paginated list"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/VerificationRequest"
+                  meta:
+                    "$ref": "#/components/schemas/PaginationMeta"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+  "/admin/verifications/{verificationRequestId}":
+    get:
+      tags:
+        - "Admin - Verifications"
+      summary: "[ADMIN] Get full verification request details and attached documents"
+      parameters:
+        - name: verificationRequestId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/VerificationRequest"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+  "/admin/verifications/{verificationRequestId}/approve":
+    post:
+      tags:
+        - "Admin - Verifications"
+      summary: "[ADMIN] Approve a PENDING verification request (sets APPROVED + account ACTIVE + notifies user)"
+      parameters:
+        - name: verificationRequestId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: "Account verified and activated"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/VerificationRequest"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/admin/verifications/{verificationRequestId}/reject":
+    post:
+      tags:
+        - "Admin - Verifications"
+      summary: "[ADMIN] Reject a PENDING verification request with mandatory reason (keeps account INACTIVE)"
+      parameters:
+        - name: verificationRequestId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - rejectionReason
+              properties:
+                rejectionReason:
+                  type: string
+                  minLength: 5
+                  example: "Clinic license image is blurred and unreadable. Please upload a clear scan."
+      responses:
+        "200":
+          description: "Verification rejected"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/VerificationRequest"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/admin/users":
+    get:
+      tags:
+        - "Admin - Users"
+      summary: "[ADMIN] List and filter registered users (Dentists, Lab Managers, Technicians)"
+      parameters:
+        - "$ref": "#/components/parameters/PageParam"
+        - "$ref": "#/components/parameters/LimitParam"
+        - "$ref": "#/components/parameters/SearchParam"
+        - name: role
+          in: query
+          schema:
+            type: string
+            enum:
+              - DENTIST
+              - LAB_MANAGER
+              - TECHNICIAN
+        - name: accountStatus
+          in: query
+          schema:
+            "$ref": "#/components/schemas/AccountStatus"
+        - name: verificationStatus
+          in: query
+          schema:
+            "$ref": "#/components/schemas/VerificationStatus"
+      responses:
+        "200":
+          description: "Paginated list"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/UserSummary"
+                  meta:
+                    "$ref": "#/components/schemas/PaginationMeta"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+  "/admin/users/{userId}":
+    get:
+      tags:
+        - "Admin - Users"
+      summary: "[ADMIN] Inspect user details, verification status, linked profile, and status audit logs"
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      user:
+                        "$ref": "#/components/schemas/UserSummary"
+                      profile:
+                        type: object
+                      recentAdminLogs:
+                        type: array
+                        items:
+                          "$ref": "#/components/schemas/AdminActivityLog"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+  "/admin/users/{userId}/activate":
+    patch:
+      tags:
+        - "Admin - Users"
+      summary: "[ADMIN] Activate an eligible inactive user account (logs activity & notifies user)"
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/UserSummary"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/admin/users/{userId}/deactivate":
+    patch:
+      tags:
+        - "Admin - Users"
+      summary: "[ADMIN] Soft-deactivate a user account with mandatory reason (preserves all historical data)"
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - reason
+              properties:
+                reason:
+                  type: string
+                  minLength: 5
+                  example: "Repeated policy violation"
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/UserSummary"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/admin/users/{userId}/reactivate":
+    patch:
+      tags:
+        - "Admin - Users"
+      summary: "[ADMIN] Reactivate a previously deactivated account (logs activity & notifies user)"
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: false
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                notes:
+                  type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/UserSummary"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/prosthesis-types":
+    get:
+      tags:
+        - "Prosthesis Types"
+      summary: "List unified prosthesis types (Public/All roles: active only; Admin: can include inactive)"
+      security: []
+      parameters:
+        - name: includeInactive
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - "$ref": "#/components/parameters/SearchParam"
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/ProsthesisType"
+  "/admin/prosthesis-types":
+    post:
+      tags:
+        - "Prosthesis Types"
+      summary: "[ADMIN] Add a new prosthesis type to the unified catalog (enforces unique naming)"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - name
+                - description
+              properties:
+                name:
+                  type: string
+                  example: "E-Max Veneer"
+                description:
+                  type: string
+                  example: "Lithium disilicate aesthetic veneer"
+      responses:
+        "201":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/ProsthesisType"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/admin/prosthesis-types/{prosthesisTypeId}":
+    put:
+      tags:
+        - "Prosthesis Types"
+      summary: "[ADMIN] Update name or description of an existing prosthesis type"
+      parameters:
+        - name: prosthesisTypeId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - name
+                - description
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/ProsthesisType"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/admin/prosthesis-types/{prosthesisTypeId}/deactivate":
+    patch:
+      tags:
+        - "Prosthesis Types"
+      summary: "[ADMIN] Soft-deactivate a prosthesis type (hidden from new selections, historical links preserved)"
+      parameters:
+        - name: prosthesisTypeId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/ProsthesisType"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+  "/admin/prosthesis-types/{prosthesisTypeId}/activate":
+    patch:
+      tags:
+        - "Prosthesis Types"
+      summary: "[ADMIN] Re-activate a previously deactivated prosthesis type"
+      parameters:
+        - name: prosthesisTypeId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/ProsthesisType"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+  "/dentist/dashboard":
+    get:
+      tags:
+        - "Profiles & Settings"
+      summary: "[DENTIST] Dashboard KPIs (new, in-progress, completed, overdue cases, new marketplace offers)"
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      newCasesCount:
+                        type: integer
+                      inProgressCount:
+                        type: integer
+                      completedCount:
+                        type: integer
+                      overdueCount:
+                        type: integer
+                      newOffersCount:
+                        type: integer
+                      recentOrders:
+                        type: array
+                        items:
+                          "$ref": "#/components/schemas/ProsthesisOrderSummary"
+  "/dentist/profile":
+    get:
+      tags:
+        - "Profiles & Settings"
+      summary: "[DENTIST] Get dentist personal and clinic settings"
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/DentistProfile"
+    patch:
+      tags:
+        - "Profiles & Settings"
+      summary: "[DENTIST] Update allowed clinic & contact fields (cannot bypass verification on locked credentials)"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                phone:
+                  type: string
+                clinicLocation:
+                  type: string
+                workingHours:
+                  type: array
+                  items:
+                    "$ref": "#/components/schemas/WorkingHour"
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/DentistProfile"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+  "/lab/settings":
+    get:
+      tags:
+        - "Profiles & Settings"
+      summary: "[LAB_MANAGER] Get laboratory settings, working hours, and offered prosthesis types"
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/LaboratoryProfile"
+    patch:
+      tags:
+        - "Profiles & Settings"
+      summary: "[LAB_MANAGER] Update laboratory profile, address, contact info, working hours, and active prosthesis types"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                laboratoryName:
+                  type: string
+                address:
+                  type: string
+                contactInfo:
+                  type: string
+                workingHours:
+                  type: array
+                  items:
+                    "$ref": "#/components/schemas/WorkingHour"
+                prosthesisTypeIds:
+                  type: array
+                  items:
+                    type: integer
+                  description: "Must reference active prosthesis types from the unified catalog"
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/LaboratoryProfile"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+  "/technician/profile":
+    get:
+      tags:
+        - "Profiles & Settings"
+      summary: "[TECHNICIAN] View own profile, specialization, and affiliated laboratory info"
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/TechnicianProfile"
+    patch:
+      tags:
+        - "Profiles & Settings"
+      summary: "[TECHNICIAN] Update allowed personal/contact info (cannot change role, permissions, or specialization)"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                fullName:
+                  type: string
+                phone:
+                  type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/TechnicianProfile"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+  "/laboratories":
+    get:
+      tags:
+        - "Laboratory Directory"
+      summary: "[DENTIST] Search and filter verified, active laboratories (no fixed prices displayed)"
+      parameters:
+        - "$ref": "#/components/parameters/PageParam"
+        - "$ref": "#/components/parameters/LimitParam"
+        - "$ref": "#/components/parameters/SearchParam"
+        - name: location
+          in: query
+          schema:
+            type: string
+        - name: prosthesisTypeId
+          in: query
+          schema:
+            type: integer
+        - name: minRating
+          in: query
+          schema:
+            type: number
+            minimum: 1
+            maximum: 5
+      responses:
+        "200":
+          description: "Paginated list"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/LaboratoryProfile"
+                  meta:
+                    "$ref": "#/components/schemas/PaginationMeta"
+  "/laboratories/{laboratoryId}":
+    get:
+      tags:
+        - "Laboratory Directory"
+      summary: "[DENTIST] View detailed laboratory profile, services, working hours, and dentist reviews"
+      parameters:
+        - name: laboratoryId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      laboratory:
+                        "$ref": "#/components/schemas/LaboratoryProfile"
+                      reviews:
+                        type: array
+                        items:
+                          "$ref": "#/components/schemas/LabRating"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+  "/orders":
+    post:
+      tags:
+        - "Orders & Cases"
+      summary: "[DENTIST] Create a new Prosthesis Order (with clinic patientCode & multi-item FDI tooth specs)"
+      description: "Creates a PatientCase (or links an existing patientCode for this clinic) and a ProsthesisOrder containing one or more ProsthesisItems. Attachments are optional and can be uploaded via POST /orders/{orderId}/attachments. If laboratoryId is omitted, the order starts as DRAFT until dispatched via /send-direct or published via /marketplace/posts."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - patientCode
+                - requestedDeliveryDate
+                - items
+              properties:
+                patientCode:
+                  type: string
+                  example: PT-2026-041
+                requestedDeliveryDate:
+                  type: string
+                  format: date-time
+                generalInstructions:
+                  type: string
+                  example: "Check incisal translucency carefully"
+                laboratoryId:
+                  type: integer
+                  nullable: true
+                  description: "Optional: if provided, immediately sends as DIRECT order to this lab"
+                items:
+                  type: array
+                  minItems: 1
+                  items:
+                    "$ref": "#/components/schemas/ProsthesisItemInput"
+      responses:
+        "201":
+          description: "Order created"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/ProsthesisOrderDetail"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+    get:
+      tags:
+        - "Orders & Cases"
+      summary: "[DENTIST / LAB_MANAGER] List orders scoped to the authenticated Dentist or Laboratory"
+      parameters:
+        - "$ref": "#/components/parameters/PageParam"
+        - "$ref": "#/components/parameters/LimitParam"
+        - "$ref": "#/components/parameters/SearchParam"
+        - name: status
+          in: query
+          schema:
+            "$ref": "#/components/schemas/OrderStatus"
+        - name: orderType
+          in: query
+          schema:
+            "$ref": "#/components/schemas/OrderType"
+        - name: patientCode
+          in: query
+          schema:
+            type: string
+        - name: prosthesisTypeId
+          in: query
+          schema:
+            type: integer
+        - name: overdueOnly
+          in: query
+          schema:
+            type: boolean
+        - name: fromDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: toDate
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: "Paginated list"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/ProsthesisOrderSummary"
+                  meta:
+                    "$ref": "#/components/schemas/PaginationMeta"
+  "/orders/{orderId}":
+    get:
+      tags:
+        - "Orders & Cases"
+      summary: "[DENTIST / LAB_MANAGER] Full order details including items, attachments, timeline, notes, deliveries, inspections, and invoice"
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/ProsthesisOrderDetail"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+    put:
+      tags:
+        - "Orders & Cases"
+      summary: "[DENTIST] Update a DRAFT order before dispatching to a lab or publishing to the marketplace"
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                requestedDeliveryDate:
+                  type: string
+                  format: date-time
+                generalInstructions:
+                  type: string
+                items:
+                  type: array
+                  items:
+                    "$ref": "#/components/schemas/ProsthesisItemInput"
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/ProsthesisOrderDetail"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/orders/{orderId}/send-direct":
+    post:
+      tags:
+        - "Orders & Cases"
+      summary: "[DENTIST] Dispatch a DRAFT or lab-rejected order directly to a chosen verified laboratory"
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - laboratoryId
+              properties:
+                laboratoryId:
+                  type: integer
+      responses:
+        "200":
+          description: "Direct order sent (PENDING_LAB_OFFER)"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/ProsthesisOrderDetail"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/orders/{orderId}/cancel":
+    post:
+      tags:
+        - "Orders & Cases"
+      summary: "[DENTIST] Cancel an order before agreement/production starts"
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: false
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/ProsthesisOrderSummary"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/orders/{orderId}/attachments":
+    post:
+      tags:
+        - "Orders & Cases"
+      summary: "[DENTIST] Upload STL 3D scans, dental photos, or X-rays to an order"
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          "multipart/form-data":
+            schema:
+              type: object
+              required:
+                - files
+              properties:
+                itemId:
+                  type: integer
+                  description: "Optional specific ProsthesisItem ID"
+                purpose:
+                  "$ref": "#/components/schemas/AttachmentPurpose"
+                files:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+                  description: "Allowed: .stl, .obj, .ply, .jpg, .png, .pdf, .dcm"
+      responses:
+        "201":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/OrderAttachment"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+  "/orders/{orderId}/attachments/{attachmentId}":
+    delete:
+      tags:
+        - "Orders & Cases"
+      summary: "[DENTIST] Remove an attachment while order is in DRAFT"
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: attachmentId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      deleted:
+                        type: boolean
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/attachments/{attachmentId}/preview":
+    get:
+      tags:
+        - "Orders & Cases"
+      summary: "[DENTIST / LAB_MANAGER / TECHNICIAN] Stream file for 3D STL Viewer & image preview"
+      parameters:
+        - name: attachmentId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: "Binary stream of STL/image"
+          content:
+            "application/octet-stream":
+              schema:
+                type: string
+                format: binary
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+  "/attachments/{attachmentId}/download":
+    get:
+      tags:
+        - "Orders & Cases"
+      summary: "[DENTIST / LAB_MANAGER / TECHNICIAN] Download order attachment for CAD/CAM software"
+      parameters:
+        - name: attachmentId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: "File download with Content-Disposition attachment"
+          content:
+            "application/octet-stream":
+              schema:
+                type: string
+                format: binary
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+  "/orders/{orderId}/notes":
+    get:
+      tags:
+        - "Orders & Cases"
+      summary: "[DENTIST / LAB_MANAGER / TECHNICIAN] List notes & technical clarifications for an order"
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/OrderNote"
+    post:
+      tags:
+        - "Orders & Cases"
+      summary: "[DENTIST / LAB_MANAGER] Add a technical instruction or clarification note to an order"
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - content
+              properties:
+                content:
+                  type: string
+                  minLength: 1
+                noteType:
+                  "$ref": "#/components/schemas/NoteType"
+      responses:
+        "201":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/OrderNote"
+  "/orders/{orderId}/lab-reject":
+    post:
+      tags:
+        - "Marketplace & Offers"
+      summary: "[LAB_MANAGER] Reject an incoming DIRECT order due to inability to fulfill (mandatory reason)"
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - rejectionReason
+              properties:
+                rejectionReason:
+                  type: string
+                  minLength: 5
+                  example: "Requested shade block is currently out of stock for this deadline."
+      responses:
+        "200":
+          description: "Order rejected by lab"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/ProsthesisOrderSummary"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/orders/{orderId}/offers":
+    post:
+      tags:
+        - "Marketplace & Offers"
+      summary: "[LAB_MANAGER] Send a price & delivery offer for an incoming DIRECT order"
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - proposedPrice
+                - estimatedDeliveryDate
+              properties:
+                proposedPrice:
+                  type: number
+                  format: double
+                  minimum: 0.01
+                  example: 180.0
+                currency:
+                  type: string
+                  default: USD
+                estimatedDeliveryDate:
+                  type: string
+                  format: date-time
+                notes:
+                  type: string
+      responses:
+        "201":
+          description: "Direct price offer submitted"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/PriceOffer"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/marketplace/posts":
+    post:
+      tags:
+        - "Marketplace & Offers"
+      summary: "[DENTIST] Explicitly publish a prepared order to the Marketplace (no patient PII exposed)"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - orderId
+              properties:
+                orderId:
+                  type: integer
+      responses:
+        "201":
+          description: "Order published to Marketplace"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/MarketplacePost"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+    get:
+      tags:
+        - "Marketplace & Offers"
+      summary: "[DENTIST: own posts | LAB_MANAGER: active open posts matching capabilities]"
+      parameters:
+        - "$ref": "#/components/parameters/PageParam"
+        - "$ref": "#/components/parameters/LimitParam"
+        - "$ref": "#/components/parameters/SearchParam"
+        - name: prosthesisTypeId
+          in: query
+          schema:
+            type: integer
+        - name: material
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            "$ref": "#/components/schemas/MarketplacePostStatus"
+      responses:
+        "200":
+          description: "Paginated list"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/MarketplacePost"
+                  meta:
+                    "$ref": "#/components/schemas/PaginationMeta"
+  "/marketplace/posts/{postId}":
+    get:
+      tags:
+        - "Marketplace & Offers"
+      summary: "[DENTIST / LAB_MANAGER] View marketplace post details (Dentist sees all received offers; Lab sees only its own)"
+      parameters:
+        - name: postId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/MarketplacePost"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+  "/marketplace/posts/{postId}/offers":
+    post:
+      tags:
+        - "Marketplace & Offers"
+      summary: "[LAB_MANAGER] Submit a price offer on an active OPEN marketplace post"
+      parameters:
+        - name: postId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - proposedPrice
+                - estimatedDeliveryDate
+              properties:
+                proposedPrice:
+                  type: number
+                  format: double
+                  minimum: 0.01
+                currency:
+                  type: string
+                  default: USD
+                estimatedDeliveryDate:
+                  type: string
+                  format: date-time
+                notes:
+                  type: string
+      responses:
+        "201":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/PriceOffer"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/marketplace/posts/{postId}/close":
+    patch:
+      tags:
+        - "Marketplace & Offers"
+      summary: "[DENTIST] Manually close an open marketplace post without selecting an offer"
+      parameters:
+        - name: postId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/MarketplacePost"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/offers/{offerId}/accept":
+    post:
+      tags:
+        - "Marketplace & Offers"
+      summary: "[DENTIST] Accept a price offer (works for both Direct and Marketplace orders)"
+      description: "Atomically locks agreedPrice and agreedDeliveryDate, links the Laboratory to the order, transitions order to AGREED, marks other offers on the same marketplace post as NOT_SELECTED, closes the marketplace post, and notifies the winning Lab Manager."
+      parameters:
+        - name: offerId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: "Offer accepted and order AGREED"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/ProsthesisOrderDetail"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/offers/{offerId}/reject":
+    post:
+      tags:
+        - "Marketplace & Offers"
+      summary: "[DENTIST] Reject a price offer (for Direct orders, closes order without lab execution)"
+      parameters:
+        - name: offerId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: false
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/PriceOffer"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/lab/dashboard/productivity":
+    get:
+      tags:
+        - "Tasks & Production"
+      summary: "[LAB_MANAGER] Production monitoring & technician workload metrics"
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      incomingOrdersCount:
+                        type: integer
+                      inProgressOrdersCount:
+                        type: integer
+                      completedOrdersCount:
+                        type: integer
+                      reworkOrdersCount:
+                        type: integer
+                      nearDueOrOverdueOrders:
+                        type: array
+                        items:
+                          "$ref": "#/components/schemas/ProsthesisOrderSummary"
+                      techniciansWorkload:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            technicianId:
+                              type: integer
+                            fullName:
+                              type: string
+                            specialization:
+                              type: string
+                            accountStatus:
+                              "$ref": "#/components/schemas/AccountStatus"
+                            pendingTasksCount:
+                              type: integer
+                            inProgressTasksCount:
+                              type: integer
+                            completedTasksCount:
+                              type: integer
+  "/lab/technicians":
+    get:
+      tags:
+        - "Lab Technicians"
+      summary: "[LAB_MANAGER] List technicians belonging to the manager's laboratory"
+      parameters:
+        - name: accountStatus
+          in: query
+          schema:
+            "$ref": "#/components/schemas/AccountStatus"
+        - name: specialization
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/TechnicianProfile"
+    post:
+      tags:
+        - "Lab Technicians"
+      summary: "[LAB_MANAGER] Create a new Technician account & dashboard linked to this laboratory"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - fullName
+                - email
+                - phone
+                - password
+                - specialization
+              properties:
+                fullName:
+                  type: string
+                  example: "Omar Al-Hassan"
+                email:
+                  type: string
+                  format: email
+                phone:
+                  type: string
+                password:
+                  type: string
+                  format: password
+                  minLength: 8
+                specialization:
+                  type: string
+                  example: "CAD/CAM Design"
+                permissions:
+                  type: array
+                  items:
+                    type: string
+                  example:
+                    - VIEW_ASSIGNED_TASKS
+                    - UPLOAD_DESIGN_FILES
+                    - UPDATE_STAGE
+      responses:
+        "201":
+          description: "Technician account created"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/TechnicianProfile"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/lab/technicians/{technicianId}":
+    get:
+      tags:
+        - "Lab Technicians"
+      summary: "[LAB_MANAGER] Inspect a technician's profile and current assigned tasks/workload"
+      parameters:
+        - name: technicianId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      technician:
+                        "$ref": "#/components/schemas/TechnicianProfile"
+                      assignedTasks:
+                        type: array
+                        items:
+                          "$ref": "#/components/schemas/Task"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+    patch:
+      tags:
+        - "Lab Technicians"
+      summary: "[LAB_MANAGER] Update technician specialization or permissions"
+      parameters:
+        - name: technicianId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                specialization:
+                  type: string
+                permissions:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/TechnicianProfile"
+  "/lab/technicians/{technicianId}/deactivate":
+    patch:
+      tags:
+        - "Lab Technicians"
+      summary: "[LAB_MANAGER] Deactivate a technician account with reason and optional active-task reassignment"
+      parameters:
+        - name: technicianId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - reason
+              properties:
+                reason:
+                  type: string
+                  minLength: 3
+                reassignActiveTasksToTechnicianId:
+                  type: integer
+                  nullable: true
+                  description: "Optional lab technician ID to inherit any open tasks"
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/TechnicianProfile"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/lab/technicians/{technicianId}/reactivate":
+    patch:
+      tags:
+        - "Lab Technicians"
+      summary: "[LAB_MANAGER] Reactivate a deactivated technician in this lab"
+      parameters:
+        - name: technicianId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/TechnicianProfile"
+  "/orders/{orderId}/tasks":
+    post:
+      tags:
+        - "Tasks & Production"
+      summary: "[LAB_MANAGER] Create a technical task for an agreed/rework order and assign it to a technician"
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - title
+                - technicianId
+                - dueDate
+              properties:
+                title:
+                  type: string
+                  example: "CAD Design & Milling"
+                description:
+                  type: string
+                technicianId:
+                  type: integer
+                dueDate:
+                  type: string
+                  format: date-time
+                priority:
+                  "$ref": "#/components/schemas/TaskPriority"
+      responses:
+        "201":
+          description: "Task created and assigned"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/Task"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+    get:
+      tags:
+        - "Tasks & Production"
+      summary: "[LAB_MANAGER] List all tasks and progress records associated with an order"
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/Task"
+  "/tasks/{taskId}/reassign":
+    patch:
+      tags:
+        - "Tasks & Production"
+      summary: "[LAB_MANAGER] Reassign a task to another technician (preserves assignment history)"
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - technicianId
+              properties:
+                technicianId:
+                  type: integer
+                notes:
+                  type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/Task"
+  "/orders/{orderId}/stage":
+    patch:
+      tags:
+        - "Tasks & Production"
+      summary: "[LAB_MANAGER] Update order-level lab stage (QUALITY_CHECK, READY_FOR_DELIVERY, or resume IN_PROGRESS after rework)"
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - status
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - IN_PROGRESS
+                    - QUALITY_CHECK
+                    - READY_FOR_DELIVERY
+                notes:
+                  type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/ProsthesisOrderDetail"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/technician/tasks":
+    get:
+      tags:
+        - "Tasks & Production"
+      summary: "[TECHNICIAN] List ONLY tasks assigned to the authenticated technician"
+      parameters:
+        - "$ref": "#/components/parameters/PageParam"
+        - "$ref": "#/components/parameters/LimitParam"
+        - name: taskStatus
+          in: query
+          schema:
+            "$ref": "#/components/schemas/TaskStatus"
+        - name: priority
+          in: query
+          schema:
+            "$ref": "#/components/schemas/TaskPriority"
+      responses:
+        "200":
+          description: "Paginated list"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/Task"
+                  meta:
+                    "$ref": "#/components/schemas/PaginationMeta"
+  "/technician/tasks/{taskId}":
+    get:
+      tags:
+        - "Tasks & Production"
+      summary: "[TECHNICIAN] View full assigned task details, linked prosthesis specs, dentist STL/image files, and progress log"
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      task:
+                        "$ref": "#/components/schemas/Task"
+                      orderSpecs:
+                        type: object
+                        properties:
+                          orderId:
+                            type: integer
+                          patientCode:
+                            type: string
+                          generalInstructions:
+                            type: string
+                            nullable: true
+                          items:
+                            type: array
+                            items:
+                              "$ref": "#/components/schemas/ProsthesisItem"
+                          attachments:
+                            type: array
+                            items:
+                              "$ref": "#/components/schemas/OrderAttachment"
+                          notes:
+                            type: array
+                            items:
+                              "$ref": "#/components/schemas/OrderNote"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+  "/technician/tasks/{taskId}/start":
+    post:
+      tags:
+        - "Tasks & Production"
+      summary: "[TECHNICIAN] Start executing a PENDING task (sets IN_PROGRESS & records startedAt)"
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/Task"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/technician/tasks/{taskId}/progress":
+    post:
+      tags:
+        - "Tasks & Production"
+      summary: "[TECHNICIAN] Update current production stage (appends to immutable TaskProgress log)"
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - newStage
+              properties:
+                newStage:
+                  "$ref": "#/components/schemas/ProductionStage"
+                notes:
+                  type: string
+                  example: "Completed digital wax-up; moving to milling"
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/Task"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/technician/tasks/{taskId}/complete":
+    post:
+      tags:
+        - "Tasks & Production"
+      summary: "[TECHNICIAN] Mark assigned task as COMPLETED (records completedAt; does not auto-complete entire order)"
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: false
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                notes:
+                  type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/Task"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/tasks/{taskId}/files":
+    post:
+      tags:
+        - "Tasks & Production"
+      summary: "[TECHNICIAN] Upload CAD/CAM design output files during task execution (does not auto-complete task)"
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          "multipart/form-data":
+            schema:
+              type: object
+              required:
+                - files
+              properties:
+                files:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+      responses:
+        "201":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/TaskFile"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+    get:
+      tags:
+        - "Tasks & Production"
+      summary: "[TECHNICIAN / LAB_MANAGER] List design files uploaded for a task"
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/TaskFile"
+  "/task-files/{taskFileId}/download":
+    get:
+      tags:
+        - "Tasks & Production"
+      summary: "[TECHNICIAN / LAB_MANAGER] Download a technician design output file"
+      parameters:
+        - name: taskFileId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: "Binary file download"
+          content:
+            "application/octet-stream":
+              schema:
+                type: string
+                format: binary
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+  "/orders/{orderId}/deliveries":
+    post:
+      tags:
+        - "Deliveries & Inspections"
+      summary: "[LAB_MANAGER] Record physical delivery to Dentist (transitions order to DELIVERED_AWAITING_INSPECTION)"
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: false
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                deliveryNotes:
+                  type: string
+                  example: "Delivered via courier #42"
+      responses:
+        "201":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/Delivery"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+    get:
+      tags:
+        - "Deliveries & Inspections"
+      summary: "[DENTIST / LAB_MANAGER] List delivery attempts for an order"
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/Delivery"
+  "/orders/{orderId}/inspections":
+    get:
+      tags:
+        - "Deliveries & Inspections"
+      summary: "[DENTIST / LAB_MANAGER] View full inspection history across all delivery/rework cycles"
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/ProductInspection"
+  "/orders/{orderId}/inspections/accept":
+    post:
+      tags:
+        - "Deliveries & Inspections"
+      summary: "[DENTIST] Confirm acceptance of delivered prosthesis (unlocks Stripe payment on invoice)"
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - deliveryId
+              properties:
+                deliveryId:
+                  type: integer
+                inspectionNotes:
+                  type: string
+                  example: "Marginal fit and A2 shade match perfectly."
+      responses:
+        "201":
+          description: "Prosthesis accepted; payment enabled"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/ProductInspection"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/orders/{orderId}/inspections/reject-rework":
+    post:
+      tags:
+        - "Deliveries & Inspections"
+      summary: "[DENTIST] Reject delivered prosthesis & return to lab for rework (with notes & optional evidence photos)"
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          "multipart/form-data":
+            schema:
+              type: object
+              required:
+                - deliveryId
+                - inspectionNotes
+              properties:
+                deliveryId:
+                  type: integer
+                inspectionNotes:
+                  type: string
+                  example: "Mesial contact is too tight and shade appears darker than A2."
+                evidenceFiles:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+                  description: "Optional photos highlighting defects"
+      responses:
+        "201":
+          description: "Returned for rework; payment remains locked"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/ProductInspection"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/orders/{orderId}/invoice":
+    post:
+      tags:
+        - "Invoices & Payments"
+      summary: "[LAB_MANAGER] Issue electronic invoice for a finished order (payment remains locked until Dentist acceptance)"
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "201":
+          description: "Invoice issued"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/Invoice"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/invoices":
+    get:
+      tags:
+        - "Invoices & Payments"
+      summary: "[DENTIST / LAB_MANAGER] List invoices scoped to the authenticated Dentist or Laboratory"
+      parameters:
+        - "$ref": "#/components/parameters/PageParam"
+        - "$ref": "#/components/parameters/LimitParam"
+        - name: status
+          in: query
+          schema:
+            "$ref": "#/components/schemas/InvoiceStatus"
+        - name: orderId
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: "Paginated list"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/Invoice"
+                  meta:
+                    "$ref": "#/components/schemas/PaginationMeta"
+  "/invoices/{invoiceId}":
+    get:
+      tags:
+        - "Invoices & Payments"
+      summary: "[DENTIST / LAB_MANAGER] View invoice details and payment history"
+      parameters:
+        - name: invoiceId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/Invoice"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+  "/invoices/{invoiceId}/pay":
+    post:
+      tags:
+        - "Invoices & Payments"
+      summary: "[DENTIST] Create a Stripe payment session for an invoice (strictly requires ACCEPTED inspection)"
+      parameters:
+        - name: invoiceId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: false
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                successUrl:
+                  type: string
+                  format: uri
+                cancelUrl:
+                  type: string
+                  format: uri
+      responses:
+        "200":
+          description: "Stripe checkout session created"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      paymentId:
+                        type: integer
+                      stripeSessionId:
+                        type: string
+                      checkoutUrl:
+                        type: string
+                        format: uri
+        "409":
+          description: "Payment blocked because prosthesis has not been accepted yet or invoice is already paid"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                error:
+                  code: PRODUCT_NOT_ACCEPTED
+                  message: "Invoice cannot be paid before confirming acceptance of the delivered prosthesis."
+  "/payments/stripe/webhook":
+    post:
+      tags:
+        - "Invoices & Payments"
+      summary: "[STRIPE WEBHOOK] Receive payment confirmation/failure events (verified via Stripe-Signature header)"
+      security: []
+      parameters:
+        - name: Stripe-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              description: "Raw Stripe webhook event payload"
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      received:
+                        type: boolean
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+  "/orders/{orderId}/rating":
+    post:
+      tags:
+        - Ratings
+      summary: "[DENTIST] Submit laboratory rating after order acceptance and completion"
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - qualityRating
+                - deliveryRating
+                - communicationRating
+              properties:
+                qualityRating:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                deliveryRating:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                communicationRating:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                comment:
+                  type: string
+                  maxLength: 1000
+      responses:
+        "201":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/LabRating"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+  "/dentist/archive":
+    get:
+      tags:
+        - Archives
+      summary: "[DENTIST] Search digital clinic archive (completed/closed cases, attachments, invoices, ratings)"
+      parameters:
+        - "$ref": "#/components/parameters/PageParam"
+        - "$ref": "#/components/parameters/LimitParam"
+        - name: patientCode
+          in: query
+          schema:
+            type: string
+        - name: orderId
+          in: query
+          schema:
+            type: integer
+        - name: prosthesisTypeId
+          in: query
+          schema:
+            type: integer
+        - name: laboratoryId
+          in: query
+          schema:
+            type: integer
+        - name: fromDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: toDate
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: "Paginated list"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/ProsthesisOrderSummary"
+                  meta:
+                    "$ref": "#/components/schemas/PaginationMeta"
+  "/technician/archive":
+    get:
+      tags:
+        - Archives
+      summary: "[TECHNICIAN] Search technical archive of tasks/cases previously executed by this technician"
+      parameters:
+        - "$ref": "#/components/parameters/PageParam"
+        - "$ref": "#/components/parameters/LimitParam"
+        - name: orderId
+          in: query
+          schema:
+            type: integer
+        - name: prosthesisTypeId
+          in: query
+          schema:
+            type: integer
+        - name: completedFrom
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: completedTo
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: "Paginated list"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/Task"
+                  meta:
+                    "$ref": "#/components/schemas/PaginationMeta"
+  "/technician/archive/{taskId}":
+    get:
+      tags:
+        - Archives
+      summary: "[TECHNICIAN] Inspect an archived task (original dentist files, uploaded CAD/CAM design files, stage history)"
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      task:
+                        "$ref": "#/components/schemas/Task"
+                      orderSpecs:
+                        type: object
+                        properties:
+                          orderId:
+                            type: integer
+                          items:
+                            type: array
+                            items:
+                              "$ref": "#/components/schemas/ProsthesisItem"
+                          attachments:
+                            type: array
+                            items:
+                              "$ref": "#/components/schemas/OrderAttachment"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+  "/notifications":
+    get:
+      tags:
+        - Notifications
+      summary: "[ALL ROLES] List notifications with unread count and deep-link metadata"
+      parameters:
+        - "$ref": "#/components/parameters/PageParam"
+        - "$ref": "#/components/parameters/LimitParam"
+        - name: isRead
+          in: query
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: "Paginated notifications + unread badge count"
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  unreadCount:
+                    type: integer
+                    example: 4
+                  data:
+                    type: array
+                    items:
+                      "$ref": "#/components/schemas/Notification"
+                  meta:
+                    "$ref": "#/components/schemas/PaginationMeta"
+  "/notifications/{notificationId}/read":
+    patch:
+      tags:
+        - Notifications
+      summary: "[ALL ROLES] Mark a single notification as read"
+      parameters:
+        - name: notificationId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    "$ref": "#/components/schemas/Notification"
+  "/notifications/read-all":
+    patch:
+      tags:
+        - Notifications
+      summary: "[ALL ROLES] Mark all notifications for the current user as read"
+      responses:
+        "200":
+          description: Success
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      updatedCount:
+                        type: integer

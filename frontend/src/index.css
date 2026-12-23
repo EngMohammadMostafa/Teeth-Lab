@@ -1,0 +1,38 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --color-primary: #2563eb;
+    --color-primary-dark: #1d4ed8;
+    --color-teal: #0f766e;
+    --color-ink: #0f172a;
+    --color-muted: #64748b;
+    --color-line: #e2e8f0;
+    --color-canvas: #f8fafc;
+    --color-surface: #ffffff;
+    --color-success: #16a34a;
+    --color-warning: #d97706;
+    --color-danger: #dc2626;
+  }
+  html { direction: rtl; }
+  body { @apply bg-canvas font-sans text-sm text-ink antialiased; }
+  h1, h2, h3 { @apply font-semibold; }
+  :focus-visible { @apply outline outline-2 outline-offset-2 outline-primary; }
+}
+
+@layer components {
+  .card { @apply rounded-xl border border-line bg-surface shadow-xs; }
+  .control {
+    @apply h-10 w-full rounded-xl border border-line bg-surface px-3 text-sm text-ink placeholder:text-slate-400
+      focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20
+      disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-ink-muted read-only:bg-slate-50;
+  }
+  .control-error { @apply border-danger focus:border-danger focus:ring-danger/20; }
+  /* Codes such as TL-1042 or INV-2026-000001 stay left-to-right with Latin digits. */
+  .code { @apply whitespace-nowrap font-num tabular-nums; direction: ltr; unicode-bidi: isolate; display: inline-block; }
+}
+
+/* Phone numbers and addresses of the form +963… keep their reading order inside the RTL layout. */
+input[type='tel'], input[type='email'] { direction: ltr; text-align: right; }
